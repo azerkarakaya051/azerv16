@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>azerv1 | Vitruvian Pro</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+    <style>
+        :root { --gold: #efcc83; --glow: rgba(239, 204, 131, 0.4); }
+        body { margin: 0; background: #000; color: white; font-family: 'Inter', sans-serif; overflow: hidden; }
+        
+        /* Kamera Katmanı */
+        #ar-layer { position: fixed; inset: 0; display: none; background: #000; }
+        canvas { width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; filter: brightness(0.8) contrast(1.2); }
+        video { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+        /* Vitruvius Hologramı (Görseldekiyle Birebir) */
+        #vitruvius-overlay {
+            position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            pointer-events: none; z-index: 10;
+        }
+        .vitruvian-svg {
+            width: 85%; height: 85%; filter: drop-shadow(0 0 15px var(--gold));
+            stroke: var(--gold); stroke-width: 1.5; fill: none; opacity: 0.7;
+            transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Bilgi Ekranı (HUD) */
+        .hud {
+            position: absolute; top: 40px; right: 40px; text-align: right;
+            border-right: 2px solid var(--gold); padding-right: 20px;
+            font-family: monospace; letter-spacing: 1px; text-transform: uppercase;
+        }
+        .rec-dot { width: 10px; height: 10px; background: #ff3e3e; display: inline-block; border-radius: 50%; animation: pulse 1s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+        .btn-start { 
+            padding: 20px 60px; background: none; border: 2px solid var(--gold); 
+            color: var(--gold); font-size: 20px; font-weight: bold; cursor: pointer;
+            box-shadow: 0 0 20px var(--glow); text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="scr-start" style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh;">
+        <h1 style="color: var(--gold); letter-spacing: 10px; margin-bottom: 40px;">AZERV1.PRO</h1>
+        <button class="btn-start" onclick="initVitruvian()">Sistemi Başlat</button>
+    </div>
+
+    <div id="ar-layer">
+        <video id="webcam" playsinline muted autoplay></video>
+        <canvas id="ar_canvas"></canvas>
+        
+        <div id="vitruvius-overlay">
+            <svg class="vitruvian-svg" id="v-svg" viewBox="0 0 500 500">
+                <circle cx="250" cy="250" r="230" stroke-dasharray="10 5" />
+                <rect x="70" y="70" width="360" height="360" stroke-dasharray="5 5" />
+                <path d="M250,80 L250,420 M150,150 L350,150 M150,200 L350,200 M210,420 L250,300 L290,420" stroke-width="2" />
+                <text x="20" y="30" fill="var(--gold)" font-size="12" font-family="monospace">HOMO PROPORTIONALIS</text>
+            </svg>
+        </div>
+
+        <div class="hud">
+            <div style="font-size: 10px; opacity: 0.7;">Scanning Mode: <span style="color:var(--gold)">ACTIVE</span></div>
+            <div style="font-size: 24px; margin-top: 5px;" id="angle-name">ÖN (0°)</div>
+            <div id="voice-status" style="margin-top: 10px; color: #00ff88; font-size: 12px;">
+                <span class="rec-dot"></span> "ÇEK" KOMUTU BEKLENİYOR
+            </div>
+        </div>
+    </div>
+
+<script>
+    let step = 0;
+    let isProcessing = false;
+    const angles = [
+        {name: "ÖN (0°)", rot: 0, scale: 1},
+        {name: "SAĞ ÇAPRAZ (45°)", rot: 45, scale: 0.8},
+        {name: "SAĞ YAN (90°)", rot: 90, scale: 0.5},
+        {name: "ARKA (180°)", rot: 180, scale: 1},
+        {name: "SOL YAN (270°)", rot: 270, scale: 0.5}
+    ];
+
+    // 1. SESLİ KOMUT SİSTEMİ (Kesintisiz)
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new Speech();
+    rec.lang = 'tr-TR';
+    rec.continuous = true;
+    rec.onresult = (e) => {
+        const cmd = e.results[e.results.length - 1][0].transcript.toLowerCase();
+        if (cmd.includes("çek") || cmd.includes("tamam")) captureFrame();
+    };
+    rec.onend = () => { if(step < angles.length) rec.start(); };
+
+    function captureFrame() {
+        const flash = document.createElement('div');
+        flash.style.cssText = "position:fixed;inset:0;background:white;z-index:100;";
+        document.body.appendChild(flash);
+        setTimeout(() => flash.remove(), 100);
+
+        step++;
+        if (step < angles.length) {
+            document.getElementById('angle-name').innerText = angles[step].name;
+            document.getElementById('v-svg').style.transform = `rotateY(${angles[step].rot}deg) scaleX(${angles[step].scale})`;
+        } else {
+            alert("360° Tarama Başarılı! 3D Model Oluşturuluyor...");
+        }
+    }
+
+    // 2. DONMAYI ÖNLEYEN AI MOTORU
+    async function initVitruvian() {
+        document.getElementById('scr-start').style.display = 'none';
+        document.getElementById('ar-layer').style.display = 'block';
+        rec.start();
+
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('ar_canvas');
+        const ctx = canvas.getContext('2d');
+
+        const pose = new Pose({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}` });
+        
+        // Donma Engelleyici Ayarlar (Hız Öncelikli)
+        pose.setOptions({
+            modelComplexity: 0, 
+            smoothLandmarks: true,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        pose.onResults((res) => {
+            ctx.save();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(res.image, 0, 0, canvas.width, canvas.height);
+            
+            if (res.poseLandmarks) {
+                // Görseldeki gibi Altın Sarısı İskelet
+                drawConnectors(ctx, res.poseLandmarks, POSE_CONNECTIONS, {color: '#efcc83', lineWidth: 2});
+                drawLandmarks(ctx, res.poseLandmarks, {color: '#fff', lineWidth: 1, radius: 2});
+            }
+            ctx.restore();
+            isProcessing = false; // İşlem bitti, kilit açıldı
+        });
+
+        // Frame Skip Logic (Donmayı bitiren ana mekanizma)
+        async function renderLoop() {
+            if (!isProcessing && video.readyState >= 2) {
+                isProcessing = true; // Yeni kare işlemeye başla, diğerlerini sıraya alma
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                await pose.send({image: video});
+            }
+            requestAnimationFrame(renderLoop);
+        }
+
+        navigator.mediaDevices.getUserMedia({ video: { width: {ideal: 640}, height: {ideal: 480} } })
+            .then(s => {
+                video.srcObject = s;
+                video.onloadedmetadata = () => { video.play(); renderLoop(); };
+            })
+            .catch(e => alert("Kamera Hatası: " + e));
+    }
+</script>
+</body>
+</html>
